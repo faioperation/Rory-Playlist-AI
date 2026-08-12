@@ -74,3 +74,54 @@ def create_playlist(title, description, tracks, banned, target_count):
         requests.post(f"https://api.spotify.com/v1/playlists/{playlist['id']}/tracks", headers=headers, json={"uris": uris})
 
     return {"url": f"https://open.spotify.com/playlist/{playlist['id']}", "added_count": len(uris), "verified_tracks": verified}
+
+
+# ---------------------------------------------------------------------------
+# NEW: Meal Entrance Song Generator support (single-track lookup, no playlist
+# creation). Reuses get_token / search / verify / is_banned / normalize above
+# unchanged. Added additively — does not modify any existing function.
+# ---------------------------------------------------------------------------
+
+def find_entrance_track(candidates, banned, previous_song=None):
+    """
+    Given a ranked list of candidate {artist, song, why} dicts from the AI,
+    find the first one that:
+      - exists on Spotify (verified match, not just a loose search hit)
+      - is not by a Do Not Play artist (hard exclusion)
+      - is not the same track as previous_song (so 'Generate another' doesn't repeat)
+    Returns a single track dict, or None if nothing valid was found.
+    """
+    token = get_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    prev_artist = normalize(previous_song.get("artist", "")) if previous_song else None
+    prev_song = normalize(previous_song.get("song", "")) if previous_song else None
+
+    for c in candidates:
+        sp = search(headers, f"track:{c['song']} artist:{c['artist']}")
+        if not sp:
+            sp = search(headers, f"{c['song']} {c['artist']}")
+        if not sp:
+            continue
+
+        ok, match_type = verify(c, sp)
+        if not ok:
+            continue
+
+        if is_banned(sp["all_artists"], banned):
+            continue
+
+        if prev_artist and prev_song:
+            if normalize(sp["artist"]) == prev_artist and normalize(sp["song"]) == prev_song:
+                continue
+
+        track_id = sp["uri"].split(":")[-1]
+        return {
+            "artist": sp["artist"],
+            "song": sp["song"],
+            "spotify_url": f"https://open.spotify.com/track/{track_id}",
+            "why": c.get("why", ""),
+            "match_type": match_type,
+        }
+
+    return None

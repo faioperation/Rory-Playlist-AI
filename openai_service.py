@@ -47,3 +47,64 @@ JSON FORMAT:
         ],
     )
     return r.choices[0].message.content
+
+
+# ---------------------------------------------------------------------------
+# NEW: Meal Entrance Song Generator support. Added additively — does not
+# modify generate_playlist() or its prompt above.
+# ---------------------------------------------------------------------------
+
+def generate_entrance_song(context: dict) -> str:
+    """
+    Asks the model for a RANKED LIST of candidate tracks (not just one),
+    so the backend can reject banned/duplicate/unverifiable candidates and
+    fall back to the next best one without another AI round trip.
+    """
+    f = context["fingerprint"]
+    prev = context.get("previous_song")
+
+    prev_line = ""
+    if prev and prev.get("artist") and prev.get("song"):
+        prev_line = f'- Do NOT recommend "{prev["song"]}" by {prev["artist"]} again (already shown to the user).'
+
+    prompt = f"""
+You are a wedding DJ expert picking ONE song for a couple's meal/reception entrance.
+Return ONLY valid JSON.
+
+TASK:
+Rank 6 candidate entrance songs from best to worst fit for this couple.
+
+MEAL ENTRANCE VIBE FINGERPRINT (STRICT OBEDIENCE REQUIRED):
+- Primary Genre Lane (DOMINANT, do not override with energy): {f['primary_genre']}
+- Energy: {f['energy']} (high energy means high energy WITHIN the genre lane, never automatically House/EDM)
+- Crowd Interaction target: {f['crowd_interaction']}
+- Nostalgia level: {f['nostalgia']}
+- Familiarity preference: {f['familiarity']}
+- Reference taste track (style guide only, do NOT just return this track): {f['reference_track']}
+- Prohibited genre drift: {f['genre_constraints']['prohibited_drift']}
+
+CONSTRAINTS:
+1. Every candidate must fit the Primary Genre Lane above. Do not drift into {f['genre_constraints']['prohibited_drift']}.
+2. Respect the familiarity preference: crowd-pleaser = very recognisable, wildcard = more of a deep cut.
+3. DO NOT PLAY (hard exclusion, never include these artists): {context['do_not_play'] or 'none'}
+{prev_line}
+4. Order candidates from strongest fit (index 0) to weakest.
+5. For each candidate, give a one-sentence "why" tying it to the couple's actual answers (energy, genre lane, crowd reaction, familiarity).
+
+JSON FORMAT:
+{{
+  "candidates": [
+    {{ "artist": "Artist Name", "song": "Song Title", "why": "One sentence reason." }}
+  ]
+}}
+"""
+
+    r = client.chat.completions.create(
+        model="gpt-4o-mini",
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system", "content": "You are a wedding DJ expert who strictly follows genre-lane and exclusion rules."},
+            {"role": "user", "content": prompt},
+        ],
+    )
+    return r.choices[0].message.content
