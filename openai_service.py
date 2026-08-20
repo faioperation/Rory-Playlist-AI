@@ -61,11 +61,13 @@ def generate_entrance_song(context: dict) -> str:
     fall back to the next best one without another AI round trip.
     """
     f = context["fingerprint"]
-    prev = context.get("previous_song")
+    prev_songs = context.get("previous_songs") or []
 
     prev_line = ""
-    if prev and prev.get("artist") and prev.get("song"):
-        prev_line = f'- Do NOT recommend "{prev["song"]}" by {prev["artist"]} again (already shown to the user).'
+    if prev_songs:
+        already_shown = "; ".join(f'"{s["song"]}" by {s["artist"]}' for s in prev_songs if s.get("artist") and s.get("song"))
+        if already_shown:
+            prev_line = f"- Do NOT recommend any of these already-shown songs again: {already_shown}."
 
     prompt = f"""
 You are a wedding DJ expert picking ONE song for a couple's meal/reception entrance.
@@ -102,6 +104,7 @@ JSON FORMAT:
     r = client.chat.completions.create(
         model="gpt-4o-mini",
         response_format={"type": "json_object"},
+        temperature=1.1,
         messages=[
             {"role": "system", "content": "You are a wedding DJ expert who strictly follows genre-lane and exclusion rules."},
             {"role": "user", "content": prompt},

@@ -82,20 +82,26 @@ def create_playlist(title, description, tracks, banned, target_count):
 # unchanged. Added additively — does not modify any existing function.
 # ---------------------------------------------------------------------------
 
-def find_entrance_track(candidates, banned, previous_song=None):
+def find_entrance_track(candidates, banned, excluded_songs=None):
     """
     Given a ranked list of candidate {artist, song, why} dicts from the AI,
     find the first one that:
       - exists on Spotify (verified match, not just a loose search hit)
       - is not by a Do Not Play artist (hard exclusion)
-      - is not the same track as previous_song (so 'Generate another' doesn't repeat)
+      - is not any track already shown earlier in this session
+        (excluded_songs is the FULL history, not just the last song --
+        this prevents 'Generate another' from cycling back to an earlier pick)
     Returns a single track dict, or None if nothing valid was found.
     """
     token = get_token()
     headers = {"Authorization": f"Bearer {token}"}
 
-    prev_artist = normalize(previous_song.get("artist", "")) if previous_song else None
-    prev_song = normalize(previous_song.get("song", "")) if previous_song else None
+    excluded_norm = set()
+    for s in (excluded_songs or []):
+        a = normalize(s.get("artist", ""))
+        t = normalize(s.get("song", ""))
+        if a and t:
+            excluded_norm.add((a, t))
 
     for c in candidates:
         sp = search(headers, f"track:{c['song']} artist:{c['artist']}")
@@ -111,9 +117,8 @@ def find_entrance_track(candidates, banned, previous_song=None):
         if is_banned(sp["all_artists"], banned):
             continue
 
-        if prev_artist and prev_song:
-            if normalize(sp["artist"]) == prev_artist and normalize(sp["song"]) == prev_song:
-                continue
+        if (normalize(sp["artist"]), normalize(sp["song"])) in excluded_norm:
+            continue
 
         track_id = sp["uri"].split(":")[-1]
         return {

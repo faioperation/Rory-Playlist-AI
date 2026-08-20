@@ -26,7 +26,8 @@ class PreviousSong(BaseModel):
 
 class EntranceSongRequest(BaseModel):
     answers: Dict[str, Union[str, List[str]]]
-    previous_song: Optional[PreviousSong] = None
+    previous_song: Optional[PreviousSong] = None            # kept for backward compatibility
+    previous_songs: Optional[List[PreviousSong]] = None      # NEW: full history, prevents cycling back
 
 def calculate_vibe_archetype(answers: dict) -> dict:
     # 1. Base Scores
@@ -293,14 +294,22 @@ async def generate_entrance_song_api(payload: EntranceSongRequest):
         if isinstance(val, str) and val.strip():
             banned.append(val.strip())
 
-    previous_song = payload.previous_song.dict() if payload.previous_song else None
+    # Merge previous_song (legacy, single) + previous_songs (full history) so
+    # a song already shown earlier in this session can never come back,
+    # instead of only excluding the single most recent one.
+    excluded_songs = []
+    if payload.previous_song:
+        excluded_songs.append(payload.previous_song.dict())
+    if payload.previous_songs:
+        excluded_songs.extend([s.dict() for s in payload.previous_songs])
 
     ai_json = await run_in_threadpool(
         generate_entrance_song,
         {
             "fingerprint": fingerprint,
             "do_not_play": ", ".join(banned),
-            "previous_song": previous_song,
+            "previous_song": excluded_songs[-1] if excluded_songs else None,
+            "previous_songs": excluded_songs,
         }
     )
 
@@ -314,7 +323,7 @@ async def generate_entrance_song_api(payload: EntranceSongRequest):
         find_entrance_track,
         candidates,
         banned,
-        previous_song,
+        excluded_songs,
     )
 
     if not track:
